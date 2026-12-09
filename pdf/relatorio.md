@@ -19,7 +19,7 @@ fontsize: 11pt
 | Nome | Nº USP |
 |------|--------|
 | Caio Morais Sales | 12557268 |
-| _(preencher)_ | |
+| Victor Pereira Feitosa | 8992944 |
 | _(preencher)_ | |
 
 ## Resumo
