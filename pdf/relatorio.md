@@ -28,7 +28,7 @@ Neste trabalho escolhemos duas vulnerabilidades de 2025 que, apesar de levarem a
 resultado final (execução remota de código), chegam lá por caminhos bem diferentes. A
 primeira é a CVE-2025-49596, no MCP Inspector (versões anteriores a 0.14.1): o proxy local
 da ferramenta aceita comandos de qualquer origem, sem autenticação, e por isso qualquer página
-web pode disparar a execução contra ele — foi essa a que usamos na demonstração ao vivo. A
+web pode disparar a execução contra ele. Foi essa a que usamos na demonstração ao vivo. A
 segunda é a CVE-2025-27636, no Apache Camel: o filtro que deveria bloquear headers internos do
 framework foi implementado com uma comparação sensível a maiúsculas/minúsculas, então um header
 com o case "errado" passa batido e acaba controlando o componente `exec`.
@@ -106,7 +106,7 @@ app.get("/sse",   async (req, res) => { ... createTransport(req) ... });  // lin
 
 Não há middleware algum checando credenciais nessas rotas: basta conseguir acessá-las para pedir
 a criação de um transporte. E como são requisições GET, o CORS as trata como "simples", sem
-exigir um preflight — o que facilita ainda mais a exploração a partir de uma página maliciosa,
+exigir um preflight, o que facilita ainda mais a exploração a partir de uma página maliciosa,
 já que o navegador manda a requisição direto, sem checagem prévia.
 
 Terceiro, e mais grave: a função responsável por criar o transporte executa o que vier na
@@ -139,7 +139,7 @@ GET http://127.0.0.1:6277/sse?transportType=stdio&command=sh&args=-c%20"id%20>%2
 
 Testamos duas formas de exploração. A primeira, `exploit.sh`, usa curl direto contra o proxy e
 serve para provar o núcleo do RCE isoladamente. A segunda é mais parecida com um cenário real:
-uma página `attacker/index.html` com um `exploit.js` que a vítima só precisa abrir — o script
+uma página `attacker/index.html` com um `exploit.js` que a vítima só precisa abrir: o script
 dispara um `fetch()` cross-origin contra o proxy sem que nada na tela indique isso.
 
 Esta é a saída do `exploit.sh`, junto com o que o proxy respondeu no mesmo instante:
@@ -160,14 +160,14 @@ f69945363089
 Ao reproduzir o mesmo `fetch()` que o navegador faria (GET com `Origin:
 http://localhost:8080`), o proxy respondeu 200, devolveu `Access-Control-Allow-Origin: *` e
 criou o `proof.txt` normalmente. Na prática, basta a vítima visitar a página para o comando
-rodar — não precisa clicar em nada.
+rodar, sem precisar clicar em nada.
 
 ## 1.4 Workarounds paliativos (antes do patch)
 
 Enquanto a versão corrigida não é adotada, três medidas cobrem boa parte do problema (e,
 não por coincidência, mapeiam quase 1:1 para o que o patch oficial acabou fazendo): restringir o
 bind a loopback (`HOST=127.0.0.1 npx @modelcontextprotocol/inspector`, publicando portas só em
-`127.0.0.1`, como fizemos no nosso compose) — isso tira o alvo do alcance da rede local, mas não
+`127.0.0.1`, como fizemos no nosso compose); isso tira o alvo do alcance da rede local, mas não
 protege contra o ataque feito pelo próprio navegador da vítima; colocar uma allowlist de
 `Origin` num reverse proxy na frente da porta 6277 (por exemplo, em nginx, `if ($http_origin !~
 "^http://(localhost|127\.0\.0\.1):6274$") { return 403; }`), que bloqueia requisições vindas de
@@ -175,7 +175,7 @@ sites maliciosos, já que o navegador sempre envia o `Origin` da página atacant
 segredo compartilhado via header `Authorization` no proxy.
 
 Além dessas três, vale também não deixar o Inspector aberto em background sem necessidade, rodar
-o processo sem privilégios elevados e manter um firewall local ativo — nenhuma delas corrige a
+o processo sem privilégios elevados e manter um firewall local ativo. Nenhuma delas corrige a
 causa raiz, mas reduzem o estrago se a vulnerabilidade for explorada.
 
 ## 1.5 Correção definitiva (commit 50df0e1, lançado em 0.14.1)
@@ -224,14 +224,14 @@ contra a versão 0.14.1: o mesmo `curl` sem token agora recebe 401 Unauthorized,
 
 ---
 
-# Parte II — CVE-2025-27636 (Apache Camel)
+# Parte II: CVE-2025-27636 (Apache Camel)
 
 ## 2.1 O serviço
 
 O Apache Camel é um framework de integração em que rotas ligam uma entrada (`from`) a
 processadores ou saídas (`to`) através de componentes. Componentes HTTP (platform-http,
 camel-http, jetty, netty-http, servlet, entre outros) recebem requisições externas, e o
-componente `exec` executa programas locais — configuráveis por headers do exchange, como
+componente `exec` executa programas locais, configuráveis por headers do exchange, como
 `CamelExecCommandExecutable` e `CamelExecCommandArgs`. Para que um cliente externo não consiga
 injetar esses headers internos diretamente, os componentes HTTP aplicam o
 `DefaultHeaderFilterStrategy`, que deveria remover qualquer header começando com `Camel` ou
@@ -261,7 +261,7 @@ comparação de forma sensível a maiúsculas:
 ```java
 if (pattern == CAMEL_FILTER_PATTERN) {
     boolean match = headerName.startsWith("Camel") || headerName.startsWith("camel")
-            || headerName.startsWith("org.apache.camel.");   // CASE-SENSITIVE — só esses prefixos
+            || headerName.startsWith("org.apache.camel.");   // CASE-SENSITIVE, só esses prefixos
     if (match) return true;
     // nunca aplica o regex (?i): o atalho curto-circuita
 } else if (pattern.matcher(headerName).matches()) { return true; }
@@ -272,7 +272,7 @@ bate nem com `Camel` nem com `camel`, então não é filtrado. O detalhe é que 
 `Message` vivem num `CaseInsensitiveMap`, e por isso o componente `exec` continua resolvendo esse
 mesmo header como `CamelExecCommandExecutable` e usando seu valor para sobrescrever o executável
 a ser chamado. Em outras palavras, o filtro trata o case como relevante, mas quem consome o
-header depois trata o case como irrelevante — e é exatamente nessa discrepância entre as duas
+header depois trata o case como irrelevante. É exatamente nessa discrepância entre as duas
 etapas que mora o bypass: um header com o case "torto" passa pelo filtro e, mesmo assim, ainda é
 entendido do jeito que o atacante quer pelo componente `exec`.
 
@@ -297,7 +297,7 @@ Esta é a evidência capturada contra o Camel 4.8.4, saída real do `poc.sh`:
 
 No caso [2], com o case canônico, o header é barrado e a rota só executa o `echo` que ela mesma
 configurou. Já nos casos [3] e [4], com o case alterado, o header passa pelo filtro e o comando
-do atacante é executado de fato — esse é o bypass que resulta em RCE.
+do atacante é executado de fato: esse é o bypass que resulta em RCE.
 
 Vale registrar a CVE-2025-29891, que tem a mesma causa-raiz mas chega por outra porta: alguns
 componentes HTTP mapeiam parâmetros de query ou de formulário diretamente para headers, então um
@@ -309,7 +309,7 @@ headers manualmente. O mesmo commit corrige as duas vulnerabilidades de uma vez.
 A correção definitiva é atualizar para 3.22.4, 4.8.5 ou 4.10.2 (dependendo da série usada). Até
 lá, o mais importante é não expor componentes sensíveis como `exec` ou SpEL diretamente atrás de
 endpoints HTTP. Também ajuda aplicar, logo após o `from`, um `removeHeaders("Camel*")` ou montar
-uma allowlist explícita dos headers aceitos — e, para cobrir também a CVE-2025-29891, filtrar da
+uma allowlist explícita dos headers aceitos. Para cobrir também a CVE-2025-29891, filtrar da
 mesma forma os parâmetros de query.
 
 ## 2.5 Correção definitiva (commit 781491b)
@@ -349,6 +349,6 @@ Para a CVE-2025-27636 e a CVE-2025-29891, usamos os advisories oficiais do Apach
 commit de correção `781491b446921341f87a13824be4f7b5063776fc` (CAMEL-21828, de Claus Ibsen).
 
 Os trechos de código citados vêm das versões vulneráveis (`inspector@0.14.0`,
-`camel-4.10.1`/`4.8.4`) e dos diffs dos respectivos patches. Os PoCs — página atacante,
-`exploit.sh`, `poc.sh` e a rota de teste do Camel — foram escritos pelo grupo a partir dessas
+`camel-4.10.1`/`4.8.4`) e dos diffs dos respectivos patches. Os PoCs (página atacante,
+`exploit.sh`, `poc.sh` e a rota de teste do Camel) foram escritos pelo grupo a partir dessas
 fontes.
