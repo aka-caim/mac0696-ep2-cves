@@ -20,7 +20,7 @@ fontsize: 11pt
 |------|--------|
 | Caio Morais Sales | 12557268 |
 | Victor Pereira Feitosa | 8992944 |
-| _(preencher)_ | |
+| Thainara de Assis Goulart | 13874413 |
 
 ## Resumo
 
